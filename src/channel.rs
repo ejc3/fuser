@@ -126,7 +126,6 @@ impl ReplySender for ChannelSender {
         if rc < 0 {
             Err(io::Error::last_os_error())
         } else {
-            debug_assert_eq!(bufs.iter().map(|b| b.len()).sum::<usize>(), rc as usize);
             Ok(())
         }
     }

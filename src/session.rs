@@ -151,15 +151,9 @@ impl<FS: Filesystem> Session<FS> {
     /// IMPORTANT: This should only be used with fds cloned from an already-initialized
     /// FUSE mount, as this session skips the INIT protocol.
     ///
-    /// The `reply_sender` parameter is required for cloned fds because FUSE replies
-    /// must be written to the ORIGINAL /dev/fuse fd, not the cloned fd. Pass the
-    /// ChannelSender from the primary session's channel().sender().
-    pub fn from_fd_initialized(
-        filesystem: FS,
-        fd: OwnedFd,
-        reply_sender: ChannelSender,
-        acl: SessionACL,
-    ) -> Self {
+    /// FUSE requires that replies be written to the SAME fd that was used to read
+    /// the request. Each cloned fd can independently read requests and write replies.
+    pub fn from_fd_initialized(filesystem: FS, fd: OwnedFd, acl: SessionACL) -> Self {
         let ch = Channel::new(Arc::new(fd.into()));
         Session {
             filesystem,
@@ -171,7 +165,7 @@ impl<FS: Filesystem> Session<FS> {
             proto_minor: abi::FUSE_KERNEL_MINOR_VERSION,
             initialized: true,  // Skip INIT - caller guarantees mount is initialized
             destroyed: false,
-            reply_sender: Some(reply_sender),
+            reply_sender: None, // Use own channel's sender - replies go to same fd as read
         }
     }
 
@@ -202,7 +196,10 @@ impl<FS: Filesystem> Session<FS> {
                     // Dispatch request
                     Some(req) => req.dispatch(self),
                     // Quit loop on illegal request
-                    None => break,
+                    None => {
+                        eprintln!("[fuser] Session::run() exiting: Request::new returned None (illegal request)");
+                        break;
+                    }
                 },
                 Err(err) => match err.raw_os_error() {
                     Some(
@@ -210,9 +207,15 @@ impl<FS: Filesystem> Session<FS> {
                         | EINTR // Interrupted system call, retry
                         | EAGAIN // Explicitly instructed to try again
                     ) => continue,
-                    Some(ENODEV) => break,
+                    Some(ENODEV) => {
+                        eprintln!("[fuser] Session::run() exiting: ENODEV (device disconnected)");
+                        break;
+                    }
                     // Unhandled error
-                    _ => return Err(err),
+                    _ => {
+                        eprintln!("[fuser] Session::run() exiting: unhandled error: {:?}", err);
+                        return Err(err);
+                    }
                 },
             }
         }
