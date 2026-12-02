@@ -517,6 +517,8 @@ pub(crate) struct SessionEventLoop<FS: Filesystem> {
 
 impl<FS: Filesystem> SessionEventLoop<FS> {
     fn event_loop(&self) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        eprintln!("{}: starting event_loop on fd={}", self.thread_name, self.ch.as_fd().as_raw_fd());
         // Buffer for receiving requests from the kernel. Only one is allocated and
         // it is reused immediately after dispatching to conserve memory and allocations.
         let mut buf = FuseReadBuf::new();

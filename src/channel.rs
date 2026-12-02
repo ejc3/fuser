@@ -69,14 +69,17 @@ impl Channel {
     pub(crate) fn clone_fd(&self) -> io::Result<Channel> {
         // Open a new /dev/fuse fd
         let new_dev = DevFuse::open()?;
+        eprintln!("clone_fd: opened new /dev/fuse fd={}", new_dev.as_raw_fd());
 
         // Clone the connection to the new fd
         let mut source_fd = self.0.as_raw_fd() as u32;
+        eprintln!("clone_fd: cloning from source_fd={}", source_fd);
         // SAFETY: fuse_dev_ioc_clone is a valid ioctl for /dev/fuse
-        unsafe {
+        let result = unsafe {
             fuse_dev_ioc_clone(new_dev.as_raw_fd(), &mut source_fd)
-                .map_err(|e| io::Error::from_raw_os_error(e as i32))?;
-        }
+        };
+        eprintln!("clone_fd: ioctl result={:?}", result);
+        result.map_err(|e| io::Error::from_raw_os_error(e as i32))?;
 
         Ok(Channel::new(Arc::new(new_dev)))
     }
