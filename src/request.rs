@@ -672,6 +672,21 @@ impl<'a> RequestWithSender<'a> {
                     self.reply(),
                 );
             }
+            ll::Operation::RemapFileRange(x) => {
+                let (i, o) = (x.src()?, x.dest()?);
+                filesystem.remap_file_range(
+                    self.request_header(),
+                    i.inode,
+                    i.file_handle,
+                    i.offset,
+                    o.inode,
+                    o.file_handle,
+                    o.offset,
+                    x.len(),
+                    x.remap_flags(),
+                    self.reply(),
+                );
+            }
             ll::Operation::SyncFs(_x) => {
                 filesystem.syncfs(self.request_header(), self.request.nodeid(), self.reply());
             }

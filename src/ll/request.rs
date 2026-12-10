@@ -1709,6 +1709,51 @@ mod op {
         }
     }
 
+    /// Remap the specified range from the source inode to the destination inode, for
+    /// `FICLONE` and `FICLONERANGE`
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct RemapFileRangeFile {
+        pub(crate) inode: INodeNo,
+        /// The value set by the [`Open`] method. See [`FileHandle`].
+        pub(crate) file_handle: FileHandle,
+        pub(crate) offset: u64,
+    }
+    #[derive(Debug)]
+    pub(crate) struct RemapFileRange<'a> {
+        header: &'a fuse_in_header,
+        arg: &'a fuse_remap_file_range_in,
+    }
+    impl RemapFileRange<'_> {
+        /// File and offset to remap data from
+        pub(crate) fn src(&self) -> Result<RemapFileRangeFile, Errno> {
+            let offset = self.arg.off_in as u64;
+            validate_off_t("fuse_remap_file_range_in.arg.off_in", offset)?;
+            Ok(RemapFileRangeFile {
+                inode: INodeNo(self.header.nodeid),
+                file_handle: FileHandle(self.arg.fh_in),
+                offset,
+            })
+        }
+        /// File and offset to remap data to
+        pub(crate) fn dest(&self) -> Result<RemapFileRangeFile, Errno> {
+            let offset = self.arg.off_out as u64;
+            validate_off_t("fuse_remap_file_range_in.arg.off_out", offset)?;
+            Ok(RemapFileRangeFile {
+                inode: INodeNo(self.arg.nodeid_out),
+                file_handle: FileHandle(self.arg.fh_out),
+                offset,
+            })
+        }
+        /// Number of bytes to remap, 0 meaning up to the end of the source file
+        pub(crate) fn len(&self) -> u64 {
+            self.arg.len
+        }
+        /// `REMAP_FILE_DEDUP` (1), `REMAP_FILE_CAN_SHORTEN` (2)
+        pub(crate) fn remap_flags(&self) -> u32 {
+            self.arg.remap_flags
+        }
+    }
+
     /// Synchronize the whole filesystem.
     ///
     /// The kernel sends this for `syncfs(2)`, and only on connections where it
@@ -1998,6 +2043,10 @@ mod op {
                 header,
                 arg: data.fetch()?,
             }),
+            fuse_opcode::FUSE_REMAP_FILE_RANGE => Operation::RemapFileRange(RemapFileRange {
+                header,
+                arg: data.fetch()?,
+            }),
             fuse_opcode::FUSE_SYNCFS => Operation::SyncFs(SyncFs {
                 header,
                 arg: data.fetch()?,
@@ -2077,6 +2126,7 @@ pub(crate) enum Operation<'a> {
     Rename2(Rename2<'a>),
     Lseek(Lseek<'a>),
     CopyFileRange(CopyFileRange<'a>),
+    RemapFileRange(RemapFileRange<'a>),
     SyncFs(SyncFs<'a>),
     TmpFile(TmpFile<'a>),
 
@@ -2251,6 +2301,14 @@ impl fmt::Display for Operation<'_> {
                 x.src(),
                 x.dest(),
                 x.len()
+            ),
+            Operation::RemapFileRange(x) => write!(
+                f,
+                "REMAP_FILE_RANGE src {:?}, dest {:?}, len {}, flags {:#x}",
+                x.src(),
+                x.dest(),
+                x.len(),
+                x.remap_flags()
             ),
             Operation::SyncFs(_) => write!(f, "SYNCFS"),
             Operation::TmpFile(x) => write!(
@@ -3023,6 +3081,42 @@ mod tests {
                 // O_TMPFILE is O_DIRECTORY | 0o20_000_000 on every architecture fuser builds for
                 assert_eq!(x.flags(), libc::O_RDWR | libc::O_TMPFILE);
                 assert!(!x.kill_suid_gid());
+            }
+            _ => panic!("Unexpected request operation"),
+        }
+    }
+
+    /// A remap_file_range request carries 56 bytes of arguments after the header
+    #[test]
+    fn remap_file_range() {
+        let mut data = Vec::new();
+        data.extend_from_slice(&96u32.to_ne_bytes()); // len
+        data.extend_from_slice(&54u32.to_ne_bytes()); // opcode
+        data.extend_from_slice(&0xdead_beef_u64.to_ne_bytes()); // unique
+        data.extend_from_slice(&0x1122_3344_5566_7788_u64.to_ne_bytes()); // nodeid
+        data.extend_from_slice(&[0; 16]); // uid, gid, pid, padding
+        data.extend_from_slice(&7u64.to_ne_bytes()); // fh_in
+        data.extend_from_slice(&4096i64.to_ne_bytes()); // off_in
+        data.extend_from_slice(&0x99u64.to_ne_bytes()); // nodeid_out
+        data.extend_from_slice(&8u64.to_ne_bytes()); // fh_out
+        data.extend_from_slice(&8192i64.to_ne_bytes()); // off_out
+        data.extend_from_slice(&65536u64.to_ne_bytes()); // len
+        data.extend_from_slice(&2u32.to_ne_bytes()); // remap_flags
+        data.extend_from_slice(&0u32.to_ne_bytes()); // padding
+        let aligned = AlignedData::<[u8; 96]>(data.try_into().unwrap());
+        let req = AnyRequest::try_from(&aligned[..]).unwrap();
+        assert_eq!(req.header.opcode, 54);
+        match req.operation().unwrap() {
+            Operation::RemapFileRange(x) => {
+                let (src, dest) = (x.src().unwrap(), x.dest().unwrap());
+                assert_eq!(src.inode, INodeNo(0x1122_3344_5566_7788));
+                assert_eq!(src.file_handle, FileHandle(7));
+                assert_eq!(src.offset, 4096);
+                assert_eq!(dest.inode, INodeNo(0x99));
+                assert_eq!(dest.file_handle, FileHandle(8));
+                assert_eq!(dest.offset, 8192);
+                assert_eq!(x.len(), 65536);
+                assert_eq!(x.remap_flags(), 2);
             }
             _ => panic!("Unexpected request operation"),
         }
