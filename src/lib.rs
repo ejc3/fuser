@@ -1484,6 +1484,36 @@ pub trait Filesystem: Send + Sync + 'static {
         reply.error(Errno::ENOSYS);
     }
 
+    /// Remap a range of the source inode onto the destination inode without copying the data,
+    /// for `FICLONE` and `FICLONERANGE` (a reflink on btrfs or XFS).
+    ///
+    /// `len` of 0 means up to the end of the source file. `remap_flags` holds
+    /// `REMAP_FILE_DEDUP` (1) and `REMAP_FILE_CAN_SHORTEN` (2). Reply with the number of
+    /// bytes remapped.
+    ///
+    /// Mainline Linux does not send this request. It needs a kernel patch that adds the
+    /// `FUSE_REMAP_FILE_RANGE` opcode (54) and its `fuse_remap_file_range_in` argument.
+    fn remap_file_range(
+        &self,
+        _req: &Request,
+        ino_in: INodeNo,
+        fh_in: FileHandle,
+        offset_in: u64,
+        ino_out: INodeNo,
+        fh_out: FileHandle,
+        offset_out: u64,
+        len: u64,
+        remap_flags: u32,
+        reply: ReplyWrite,
+    ) {
+        warn!(
+            "[Not Implemented] remap_file_range(ino_in: {ino_in:#x?}, fh_in: {fh_in}, \
+            offset_in: {offset_in}, ino_out: {ino_out:#x?}, fh_out: {fh_out}, \
+            offset_out: {offset_out}, len: {len}, remap_flags: {remap_flags})"
+        );
+        reply.error(Errno::ENOSYS);
+    }
+
     /// Create an anonymous file, for `open()` with `O_TMPFILE`.
     ///
     /// The file has no name and belongs to no directory. `parent` is the directory it was

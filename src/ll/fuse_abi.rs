@@ -168,6 +168,9 @@ pub(crate) enum fuse_opcode {
     FUSE_SYNCFS = 50,
     FUSE_TMPFILE = 51,
     FUSE_STATX = 52,
+    // Opcode 53 is FUSE_COPY_FILE_RANGE_64 in current kernels. 54 is not in mainline Linux:
+    // it needs a kernel patch that adds FUSE_REMAP_FILE_RANGE (FICLONE/FICLONERANGE)
+    FUSE_REMAP_FILE_RANGE = 54,
 
     #[cfg(target_os = "macos")]
     FUSE_SETVOLNAME = 61,
@@ -832,6 +835,22 @@ pub(crate) struct fuse_lseek_out {
 #[derive(Debug, FromBytes, KnownLayout, Immutable)]
 pub(crate) struct fuse_syncfs_in {
     pub(crate) padding: u64,
+}
+
+#[repr(C)]
+#[derive(Debug, FromBytes, KnownLayout, Immutable)]
+pub(crate) struct fuse_remap_file_range_in {
+    pub(crate) fh_in: u64,
+    // NOTE: u64 on the wire, but a loff_t in the kernel, so it is checked like the offsets of
+    // copy_file_range
+    pub(crate) off_in: i64,
+    pub(crate) nodeid_out: u64,
+    pub(crate) fh_out: u64,
+    pub(crate) off_out: i64,
+    pub(crate) len: u64,
+    /// `REMAP_FILE_DEDUP` (1), `REMAP_FILE_CAN_SHORTEN` (2)
+    pub(crate) remap_flags: u32,
+    pub(crate) padding: u32,
 }
 
 #[repr(C)]
