@@ -218,6 +218,12 @@ impl InFlight {
     /// whether it is tracked, and so whether its reply is to say when it is answered. An
     /// interrupt that came for it sooner is passed on a little later
     pub(crate) fn begin(&self, index: usize, unique: u64) -> Begun {
+        // Diagnostic build (fcvm #2517): no request is tracked, so neither begin() nor
+        // returned() takes the event loop's lock.
+        if true {
+            let _ = (index, unique);
+            return Begun::Untracked;
+        }
         if self.off.load(Ordering::Relaxed) {
             return Begun::Untracked;
         }
