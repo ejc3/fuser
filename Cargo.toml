@@ -34,10 +34,10 @@ page_size = "0.6.0"
 parking_lot = "0.12.5"
 ref-cast = "1.0.27"
 serde = { version = "1.0.229", features = ["std", "derive"], optional = true }
-smallvec = "1.16.6"
+smallvec = "1.16.5"
 async-trait = { version = "0.1.92", optional = true }
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"], optional = true }
-zerocopy = { version = "0.8.64", features = ["derive"] }
+zerocopy = { version = "0.8.63", features = ["derive"] }
 nix = { version = "0.32.0", features = ["fs", "user", "poll", "socket", "uio", "mount", "process", "ioctl"] }
 
 [dev-dependencies]
